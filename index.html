@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Controle de Fila — Grupo 01</title>
+
+<!-- Fontes: Barlow Condensed (títulos), Barlow (texto), JetBrains Mono (tags e expressões) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+
+<style>
+/* ===========================================
+   TEMA: linguagem visual de IHM industrial (inspirada na ISA-101)
+   Cinzas neutros. Cor só para estado: verde = ligado, vermelho = alarme/parada.
+   =========================================== */
+:root {
+    --bg: #d7dadd;        /* fundo da tela */
+    --panel: #e9ebed;     /* janelas/painéis */
+    --panel-2: #c4c8cc;   /* barras e trilhos */
+    --edge: #9aa0a6;      /* bordas */
+    --white: #f6f7f8;     /* fundo das imagens */
+    --text: #1e2328;
+    --muted: #56606a;
+    --run: #13a05a;       /* estado ligado */
+    --alarm: #d12c2c;     /* alarme / parada */
+    --warn: #c98a00;      /* bloqueio */
+
+    --font-display: 'Barlow Condensed', sans-serif;
+    --font-body: 'Barlow', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+
+    --stage-bg: #2a2f34;
+    --slide-bg: var(--bg);
+    --mx: 64px;           /* margem lateral */
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* ===========================================
+   FIXED 16:9 STAGE: viewport-base.css (completo)
+   =========================================== */
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--stage-bg, #000); }
+.deck-viewport { position: fixed; inset: 0; overflow: hidden; background: var(--stage-bg, #000); }
+.deck-stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; transform-origin: 0 0; background: var(--slide-bg, #fff); }
+.slide { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: hidden; display: block; visibility: hidden; opacity: 0; pointer-events: none; background: var(--slide-bg, #fff); }
+.slide.active, .slide.visible { visibility: visible; opacity: 1; pointer-events: auto; z-index: 1; }
+img, video, canvas, svg { max-width: 100%; max-height: 100%; }
+.deck-controls { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 1000; }
+@media print {
+    html, body { width: 1920px; height: auto; overflow: visible; background: #fff; }
+    .deck-viewport { position: static; overflow: visible; background: #fff; }
+    .deck-stage { position: static; width: auto; height: auto; transform: none !important; background: none; }
+    .slide { position: relative; display: block !important; visibility: visible !important; opacity: 1 !important; pointer-events: auto !important; width: 1920px; height: 1080px; break-after: page; page-break-after: always; }
+    .slide:last-child { break-after: auto; page-break-after: auto; }
+    .deck-controls { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.2s !important; }
+}
+
+/* ===========================================
+   TRANSIÇÃO DISCRETA: fade curto entre slides
+   =========================================== */
+.slide { transition: opacity .3s ease, visibility .3s; }
+.reveal { opacity: 0; transition: opacity .45s ease .1s; }
+.slide.visible .reveal { opacity: 1; }
+
+body { font-family: var(--font-body); color: var(--text); }
+
+/* ===========================================
+   BARRA DE STATUS (topo de todo slide, como num supervisório)
+   =========================================== */
+.status {
+    position: absolute; left: 0; right: 0; top: 0; height: 72px;
+    background: var(--panel-2); border-bottom: 2px solid var(--edge);
+    display: flex; align-items: center; gap: 48px; padding: 0 var(--mx);
+    font-family: var(--font-mono); font-size: 20px; color: var(--muted);
+}
+.status .sp { flex: 1; }
+.status .pg { color: var(--text); font-weight: 600; }
+
+/* Lâmpada de estado */
+.lamp { display: inline-flex; align-items: center; gap: 12px; color: var(--text); }
+.lamp i { width: 18px; height: 18px; border-radius: 50%; background: var(--run); box-shadow: 0 0 0 3px rgba(19,160,90,.25); flex: none; }
+.lamp.off i { background: #8b939b; box-shadow: none; }
+.lamp.alarm i { background: var(--alarm); box-shadow: 0 0 0 3px rgba(209,44,44,.25); }
+.lamp.warn i { background: var(--warn); box-shadow: 0 0 0 3px rgba(201,138,0,.25); }
+
+/* ===========================================
+   TÍTULO DE SLIDE
+   =========================================== */
+.title {
+    position: absolute; left: var(--mx); right: var(--mx); top: 104px;
+    display: flex; align-items: baseline; gap: 24px;
+}
+.title .tag { font-family: var(--font-mono); font-size: 22px; color: var(--muted); }
+.title h2 {
+    font-family: var(--font-display); font-weight: 700; font-size: 76px; line-height: 1;
+    text-transform: uppercase; letter-spacing: .005em;
+}
+
+/* Área útil abaixo do título */
+.body { position: absolute; left: var(--mx); right: var(--mx); top: 228px; bottom: 56px; }
+
+/* ===========================================
+   PAINEL (janela de IHM) E IMAGENS
+   Imagens sempre com object-fit: contain, para aparecerem inteiras
+   =========================================== */
+.panel { background: var(--panel); border: 2px solid var(--edge); }
+.win { display: flex; flex-direction: column; padding: 16px 18px 18px; }
+.win .hd {
+    display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 18px;
+    color: var(--muted); margin-bottom: 12px;
+}
+.shot { background: var(--white); border: 1px solid var(--panel-2); display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 0; }
+.shot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+.mono { font-family: var(--font-mono); }
+code { font-family: var(--font-mono); font-size: .86em; background: var(--panel-2); padding: 1px 8px; border-radius: 3px; }
+.label { font-family: var(--font-mono); font-size: 18px; color: var(--muted); letter-spacing: .04em; }
+.h3 { font-family: var(--font-display); font-weight: 700; font-size: 40px; text-transform: uppercase; line-height: 1.05; }
+
+/* ===========================================
+   1. CAPA
+   =========================================== */
+.cover .main {
+    position: absolute; left: var(--mx); top: 136px; width: 1100px; bottom: 64px;
+    padding: 56px 72px; display: flex; flex-direction: column;
+}
+.cover h1 {
+    margin-top: 36px; font-family: var(--font-display); font-weight: 700; font-size: 112px; line-height: .95;
+    text-transform: uppercase;
+}
+.cover .sub { margin-top: 40px; font-size: 30px; line-height: 1.45; color: var(--muted); width: 900px; }
+.cover .sub b { color: var(--text); font-weight: 600; }
+.cover .people { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 22px 40px; }
+.cover .people div {
+    font-family: var(--font-display); font-weight: 600; font-size: 28px; text-transform: uppercase;
+    border-left: 6px solid var(--text); padding-left: 16px; line-height: 1.2;
+}
+.cover .side { position: absolute; left: 1200px; right: var(--mx); top: 136px; bottom: 64px; display: flex; flex-direction: column; gap: 28px; }
+.cover .side .shot { aspect-ratio: 840 / 274; }
+.counters { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.ctr { padding: 22px 26px; }
+.ctr .v { font-family: var(--font-display); font-weight: 700; font-size: 88px; line-height: 1; margin-top: 8px; }
+.ctr .v small { font-size: 40px; color: var(--muted); font-weight: 500; }
+.ctr .bar { margin-top: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ctr .bar i { height: 14px; background: var(--panel-2); }
+.ctr .bar i.on { background: var(--run); }
+.io-lamps { flex: 1; padding: 22px 26px; display: flex; flex-direction: column; justify-content: space-between; }
+.io-lamps .row { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 20px; padding: 6px 0; border-bottom: 1px solid var(--panel-2); }
+.io-lamps .row:last-child { border-bottom: 0; }
+.io-lamps .row span:last-child { color: var(--muted); font-size: 17px; }
+
+/* ===========================================
+   2. OBJETIVO
+   =========================================== */
+.obj { display: grid; grid-template-columns: 1fr 1.1fr; gap: 32px; height: 100%; }
+.obj .goal { padding: 48px 56px; display: flex; flex-direction: column; }
+.obj .goal p.big { margin-top: 28px; font-size: 44px; line-height: 1.3; font-weight: 500; }
+.obj .goal p.big b { font-weight: 600; border-bottom: 5px solid var(--run); }
+.obj .goal .cap { margin-top: auto; display: flex; gap: 20px; align-items: flex-end; }
+.obj .goal .cap .n { font-family: var(--font-display); font-weight: 700; font-size: 200px; line-height: .8; }
+.obj .goal .cap .t { font-family: var(--font-display); font-weight: 600; font-size: 34px; text-transform: uppercase; line-height: 1.1; color: var(--muted); padding-bottom: 6px; }
+.reqs { padding: 36px 44px; }
+.reqs ol { list-style: none; counter-reset: r; margin-top: 12px; }
+.reqs li {
+    counter-increment: r; display: grid; grid-template-columns: 70px 1fr; align-items: baseline;
+    font-size: 28px; line-height: 1.35; padding: 18px 0; border-bottom: 1px solid var(--panel-2);
+}
+.reqs li:last-child { border-bottom: 0; }
+.reqs li::before { content: "R" counter(r); font-family: var(--font-mono); font-weight: 600; font-size: 22px; color: var(--muted); }
+
+/* ===========================================
+   3. CENÁRIO
+   =========================================== */
+.scene { display: flex; flex-direction: column; gap: 28px; height: 100%; }
+.scene .win { flex: 1; min-height: 0; }
+.scene .win .shot { flex: 1; }
+.comp { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
+.comp > div { padding: 20px 24px; font-size: 25px; line-height: 1.35; }
+.comp .label { display: block; margin-bottom: 8px; }
+
+/* ===========================================
+   4. FERRAMENTAS E COMUNICAÇÃO
+   =========================================== */
+.tools { display: grid; grid-template-columns: 560px 1fr; gap: 32px; height: 100%; }
+.chain { display: flex; flex-direction: column; }
+.chain .node { padding: 24px 28px; }
+.chain .node .h3 { font-size: 38px; margin: 6px 0 8px; }
+.chain .node p { font-size: 23px; line-height: 1.4; color: var(--muted); }
+.chain .node.proto { border-left: 8px solid var(--run); }
+.chain .link { flex: 1; display: flex; align-items: center; gap: 14px; padding-left: 40px; font-family: var(--font-mono); font-size: 19px; color: var(--muted); }
+.chain .link::before { content: ""; width: 4px; align-self: stretch; background: var(--edge); margin: 6px 0; }
+.tools .win { min-height: 0; }
+.tools .win .shot { flex: 1; }
+
+/* ===========================================
+   5. MAPEAMENTO DE I/O
+   =========================================== */
+.io { display: grid; grid-template-columns: 1.12fr 1fr 0.92fr; gap: 28px; height: 100%; align-items: start; }
+.io .win { padding-bottom: 8px; }
+table.t { width: 100%; border-collapse: collapse; font-size: 25px; }
+table.t th { text-align: left; font-family: var(--font-mono); font-weight: 400; font-size: 17px; color: var(--muted); padding: 8px 10px; border-bottom: 2px solid var(--edge); }
+table.t td { padding: 17px 10px; border-bottom: 1px solid var(--panel-2); line-height: 1.25; }
+table.t tr:last-child td { border-bottom: 0; }
+table.t td.n { font-family: var(--font-mono); text-align: center; width: 64px; color: var(--muted); }
+table.t td.m { font-family: var(--font-mono); font-size: 21px; padding: 14px 10px; }
+table.t td.u { width: 30px; }
+table.t td.u i { display: block; width: 14px; height: 14px; border-radius: 50%; background: #b3b9bf; }
+table.t tr.used td.u i { background: var(--run); }
+.io .legend { margin-top: 18px; display: flex; gap: 28px; font-family: var(--font-mono); font-size: 20px; color: var(--muted); }
+
+/* ===========================================
+   6. CONTADOR CTU
+   =========================================== */
+.ctu { display: grid; grid-template-columns: 700px 1fr; gap: 32px; height: 100%; }
+.ctu .draw { display: flex; align-items: center; justify-content: center; padding: 30px; }
+.ctu svg { width: 600px; height: auto; }
+.pins { padding: 20px 44px; display: grid; grid-template-columns: 150px 1fr; align-content: center; }
+.pins dt, .pins dd { padding: 22px 0; border-bottom: 1px solid var(--panel-2); }
+.pins dt:last-of-type, .pins dd:last-of-type { border-bottom: 0; }
+.pins dt { font-family: var(--font-mono); font-weight: 600; font-size: 30px; }
+.pins dd { font-size: 27px; line-height: 1.4; }
+
+/* ===========================================
+   7. REDES 1 E 2
+   =========================================== */
+.nets { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; height: 100%; }
+.nets .col { display: flex; flex-direction: column; gap: 24px; }
+.nets .win .shot { height: 420px; }
+.nets .ex { flex: 1; padding: 24px 28px; font-size: 25px; line-height: 1.45; }
+.nets .ex .expr { margin-top: 14px; font-family: var(--font-mono); font-size: 20px; background: var(--white); border: 1px solid var(--panel-2); padding: 10px 14px; }
+
+/* ===========================================
+   8. REDES 3 A 5
+   =========================================== */
+.n35 { display: flex; flex-direction: column; gap: 24px; height: 100%; }
+.n35 .win .shot { height: 330px; }
+.n35 .row { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+.n35 .card { padding: 24px 28px; display: flex; flex-direction: column; }
+.n35 .card .h3 { font-size: 36px; margin-bottom: 10px; }
+.n35 .card p { font-size: 23px; line-height: 1.42; }
+.n35 .card .expr { margin-top: auto; font-family: var(--font-mono); font-size: 19px; background: var(--white); border: 1px solid var(--panel-2); padding: 10px 14px; line-height: 1.5; }
+
+/* ===========================================
+   9. CICLO DE FUNCIONAMENTO
+   =========================================== */
+.cyc { display: flex; flex-direction: column; gap: 28px; height: 100%; }
+.steps { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
+.step { padding: 28px 30px; display: flex; flex-direction: column; position: relative; }
+.step .no { font-family: var(--font-mono); font-size: 20px; color: var(--muted); }
+.step .h3 { margin: 12px 0 22px; font-size: 46px; }
+.step p { font-size: 31px; line-height: 1.45; }
+.step .st { margin-top: auto; padding-top: 18px; border-top: 1px solid var(--panel-2); display: flex; flex-direction: column; gap: 14px; font-family: var(--font-mono); font-size: 22px; }
+.step::after { content: "▶"; position: absolute; right: -24px; top: 50%; transform: translateY(-50%); font-size: 18px; color: var(--edge); }
+.step:last-child::after { content: "↺"; top: 28px; right: 26px; transform: none; font-size: 28px; color: var(--muted); }
+.off-note { padding: 28px 32px; border-left: 8px solid var(--alarm); font-size: 29px; line-height: 1.45; display: flex; gap: 24px; align-items: center; }
+
+/* ===========================================
+   10. TESTES
+   Para preencher: salve os prints em img/ com os nomes
+   teste-normal.png, teste-bloqueio.png, teste-parada.png, teste-emergencia.png
+   =========================================== */
+.tests { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; height: 100%; }
+.test { display: flex; flex-direction: column; padding: 16px 18px 24px; }
+.test .shot { aspect-ratio: 16 / 9; }
+.test .shot.empty { background: repeating-linear-gradient(45deg, var(--white), var(--white) 14px, #e3e6e9 14px, #e3e6e9 28px); border: 2px dashed var(--edge); }
+.test .shot.empty::after { content: "print do Factory I/O"; font-family: var(--font-mono); font-size: 18px; color: var(--muted); }
+.test .lamp { margin-top: 24px; font-family: var(--font-mono); font-size: 21px; }
+.test .h3 { margin: 14px 0 16px; font-size: 44px; }
+.test p { font-size: 29px; line-height: 1.42; }
+.test .res { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--panel-2); font-size: 25px; color: var(--muted); }
+
+/* ===========================================
+   11. CONSIDERAÇÕES FINAIS
+   =========================================== */
+.final { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; height: 100%; }
+.final .win { padding: 22px 36px 36px; }
+.final ul { list-style: none; margin-top: 8px; }
+.final li { display: grid; grid-template-columns: 48px 1fr; align-items: baseline; font-size: 37px; line-height: 1.35; padding: 36px 0; border-bottom: 1px solid var(--panel-2); }
+.final li:last-child { border-bottom: 0; }
+.final li i { width: 18px; height: 18px; border-radius: 50%; background: var(--run); display: block; transform: translateY(-3px); }
+.final .todo li i { background: transparent; border: 3px solid var(--edge); }
+
+/* ===========================================
+   12. ENCERRAMENTO
+   =========================================== */
+.closing .main { position: absolute; left: var(--mx); right: var(--mx); top: 136px; bottom: 64px; padding: 72px; display: flex; flex-direction: column; justify-content: center; }
+.closing h2 { font-family: var(--font-display); font-weight: 700; font-size: 220px; line-height: .9; text-transform: uppercase; }
+.closing p { margin-top: 24px; font-size: 44px; color: var(--muted); }
+.closing .names { margin-top: 80px; display: flex; gap: 40px; }
+.closing .names div { font-family: var(--font-display); font-weight: 600; font-size: 28px; text-transform: uppercase; border-left: 6px solid var(--text); padding-left: 16px; }
+
+/* Barra de progresso fora do palco */
+.progress { position: fixed; left: 0; bottom: 0; height: 4px; background: var(--run); z-index: 1000; transition: width .3s ease; }
+</style>
+</head>
+<body>
+<div class="deck-viewport">
+<main class="deck-stage" id="deckStage">
+
+<!-- ======================= 1. CAPA ======================= -->
+<section class="slide cover active">
+    <div class="status">
+        <span class="lamp"><i></i>Sistema_Ligado</span>
+        <span>UEMA · CCT · Engenharia de Computação</span>
+        <span class="sp"></span>
+        <span>Automação Industrial · 3ª Avaliação · 2026</span>
+    </div>
+    <div class="main panel reveal">
+        <div class="label">PLC_PRG · Ladder · CODESYS ↔ Factory I/O</div>
+        <h1>Controle de fila com contagem e liberação de peças</h1>
+        <p class="sub"><b>Cenário 4 – Queue of Items (Counters).</b> Três caixas por ciclo, com bloqueio da entrada quando a fila está cheia.</p>
+        <div class="people">
+            <div>Gabriel Rodrigues Ramalho</div>
+            <div>Bruna Fragoso de Freitas Moreira</div>
+            <div>Sérgio Murilo de Andrade Castelhano Filho</div>
+            <div>Prof. José Pinheiro de Moura</div>
+        </div>
+    </div>
+    <div class="side reveal">
+        <div class="panel win">
+            <div class="hd"><span>Planta · Factory I/O</span><span>OPC UA</span></div>
+            <div class="shot"><img src="img/cenario.png" alt="Linha de transporte do cenário Queue of Items no Factory I/O"></div>
+        </div>
+        <div class="counters">
+            <div class="panel ctr"><div class="label">ContadorEntrada.CV</div><div class="v">3<small> / 3</small></div><div class="bar"><i class="on"></i><i class="on"></i><i class="on"></i></div></div>
+            <div class="panel ctr"><div class="label">ContadorSaida.CV</div><div class="v">0<small> / 3</small></div><div class="bar"><i></i><i></i><i></i></div></div>
+        </div>
+        <div class="panel io-lamps">
+            <div class="row"><span class="lamp"><i></i>Sistema_Ligado</span><span>TRUE</span></div>
+            <div class="row"><span class="lamp warn"><i></i>ContadorEntrada.Q</span><span>fila cheia</span></div>
+            <div class="row"><span class="lamp off"><i></i>O_EsteiraEntrada</span><span>bloqueada</span></div>
+            <div class="row"><span class="lamp"><i></i>O_EsteiraSaida</span><span>ligada</span></div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 2. OBJETIVO ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">01</span><h2>Objetivo e requisitos</h2></header>
+    <div class="body">
+        <div class="obj">
+            <div class="panel goal reveal">
+                <div class="label">Objetivo geral</div>
+                <p class="big">Controlar automaticamente o carregamento e o descarregamento de caixas, <b>bloqueando novas entradas</b> quando a fila estiver cheia.</p>
+                <div class="cap"><span class="n">3</span><span class="t">caixas<br>por ciclo</span></div>
+            </div>
+            <div class="panel reqs reveal">
+                <div class="label">Requisitos mínimos da atividade</div>
+                <ol>
+                    <li>Comunicação CODESYS ↔ Factory I/O, com o driver documentado</li>
+                    <li>Tabela de entradas e saídas: tags, endereços, tipos e funções</li>
+                    <li>Partida, parada, estados da sequência e intertravamentos</li>
+                    <li>Contar exatamente 3 caixas e bloquear a entrada com a fila cheia</li>
+                    <li>Liberar as caixas em sequência e atualizar os contadores</li>
+                    <li>Demonstrar operação normal e ao menos uma falha ou bloqueio</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 3. CENÁRIO ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">02</span><h2>Cenário industrial</h2></header>
+    <div class="body">
+        <div class="scene">
+            <div class="panel win reveal">
+                <div class="hd"><span>Factory I/O · Queue of Items (Counters)</span><span>Emissor → esteira de entrada → esteira de saída → removedor</span></div>
+                <div class="shot"><img src="img/cenario.png" alt="Linha com emissor, rampa, duas esteiras, painel de comando e removedor no Factory I/O"></div>
+            </div>
+            <div class="comp reveal">
+                <div class="panel"><span class="label">Alimentação</span>Emitter e Remover nas extremidades da linha</div>
+                <div class="panel"><span class="label">Transporte</span>Esteira de entrada e esteira de saída</div>
+                <div class="panel"><span class="label">Sensoriamento</span>Sensores fotoelétricos de entrada e de saída</div>
+                <div class="panel"><span class="label">Comando</span>Start, Stop, Reset, Emergência e seletor Auto/Manual</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 4. FERRAMENTAS E COMUNICAÇÃO ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">03</span><h2>Ferramentas e comunicação</h2></header>
+    <div class="body">
+        <div class="tools">
+            <div class="chain reveal">
+                <div class="panel node">
+                    <div class="label">Controlador</div>
+                    <div class="h3">CODESYS V3.5 SP22</div>
+                    <p>POU <code>PLC_PRG</code> em Ladder. As variáveis são publicadas na “Configuração de símbolos”.</p>
+                </div>
+                <div class="link">variáveis BOOL</div>
+                <div class="panel node proto">
+                    <div class="label">Protocolo</div>
+                    <div class="h3">OPC UA</div>
+                    <p>Servidor OPC UA do CODESYS. Padrão industrial para troca de dados.</p>
+                </div>
+                <div class="link">sensores e atuadores</div>
+                <div class="panel node">
+                    <div class="label">Planta simulada</div>
+                    <div class="h3">Factory I/O 2.5.10</div>
+                    <p>Driver <b>OPC Client DA/UA</b>. Cada sensor e atuador é vinculado a uma variável do CLP.</p>
+                </div>
+            </div>
+            <div class="panel win reveal">
+                <div class="hd"><span>Integração em execução</span><span>Factory I/O (esq.) · CODESYS online (dir.)</span></div>
+                <div class="shot"><img src="img/integracao.png" alt="Factory I/O e CODESYS lado a lado, com o driver OPC Client DA/UA conectado"></div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 5. MAPEAMENTO DE I/O ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">04</span><h2>Mapeamento de entradas e saídas</h2></header>
+    <div class="body">
+        <div class="io">
+            <div class="panel win reveal">
+                <div class="hd"><span>Entradas · Factory I/O</span><span>BOOL</span></div>
+                <table class="t">
+                    <tr><th></th><th>Tag</th><th>End.</th><th>Função</th></tr>
+                    <tr class="used"><td class="u"><i></i></td><td>Sensor Saída</td><td class="n">0</td><td>Caixas na saída</td></tr>
+                    <tr class="used"><td class="u"><i></i></td><td>Start</td><td class="n">1</td><td>Partida</td></tr>
+                    <tr class="used"><td class="u"><i></i></td><td>Stop</td><td class="n">6</td><td>Parada</td></tr>
+                    <tr><td class="u"><i></i></td><td>Reset</td><td class="n">7</td><td>Reinicialização</td></tr>
+                    <tr class="used"><td class="u"><i></i></td><td>Emergency Stop</td><td class="n">8</td><td>Emergência</td></tr>
+                    <tr><td class="u"><i></i></td><td>Manual</td><td class="n">9</td><td>Modo manual</td></tr>
+                    <tr><td class="u"><i></i></td><td>Auto</td><td class="n">10</td><td>Modo automático</td></tr>
+                    <tr class="used"><td class="u"><i></i></td><td>Sensor Entrada</td><td class="n">13</td><td>Caixas na entrada</td></tr>
+                </table>
+            </div>
+            <div class="reveal">
+                <div class="panel win">
+                    <div class="hd"><span>Saídas · Factory I/O</span><span>BOOL</span></div>
+                    <table class="t">
+                        <tr><th></th><th>Tag</th><th>End.</th><th>Função</th></tr>
+                        <tr><td class="u"><i></i></td><td>Start Light</td><td class="n">0</td><td>Luz de partida</td></tr>
+                        <tr><td class="u"><i></i></td><td>Stop Light</td><td class="n">1</td><td>Luz de parada</td></tr>
+                        <tr><td class="u"><i></i></td><td>Reset Light</td><td class="n">2</td><td>Luz de reset</td></tr>
+                        <tr><td class="u"><i></i></td><td>Emitter</td><td class="n">7</td><td>Alimentador</td></tr>
+                        <tr class="used"><td class="u"><i></i></td><td>Exit Conveyor</td><td class="n">8</td><td>Esteira de saída</td></tr>
+                        <tr><td class="u"><i></i></td><td>Remover</td><td class="n">10</td><td>Removedor</td></tr>
+                        <tr class="used"><td class="u"><i></i></td><td>Belt Conveyor</td><td class="n">14</td><td>Esteira de entrada</td></tr>
+                    </table>
+                </div>
+                <div class="legend"><span class="lamp"><i></i>usada na lógica Ladder</span><span class="lamp off"><i></i>mapeada</span></div>
+            </div>
+            <div class="panel win reveal">
+                <div class="hd"><span>Variáveis · CODESYS</span><span>Tipo</span></div>
+                <table class="t">
+                    <tr><td class="m">I_Start</td><td class="m">BOOL</td></tr>
+                    <tr><td class="m">I_Stop</td><td class="m">BOOL</td></tr>
+                    <tr><td class="m">I_Emergencia</td><td class="m">BOOL</td></tr>
+                    <tr><td class="m">I_SensorContadorEntrada</td><td class="m">BOOL</td></tr>
+                    <tr><td class="m">I_SensorContadorSaida</td><td class="m">BOOL</td></tr>
+                    <tr><td class="m">O_EsteiraEntrada</td><td class="m">BOOL</td></tr>
+                    <tr><td class="m">O_EsteiraSaida</td><td class="m">BOOL</td></tr>
+                    <tr><td class="m">Sistema_Ligado</td><td class="m">BOOL</td></tr>
+                    <tr><td class="m">ContadorEntrada</td><td class="m">CTU</td></tr>
+                    <tr><td class="m">ContadorSaida</td><td class="m">CTU</td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 6. CONTADOR CTU ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">05</span><h2>O bloco contador CTU</h2></header>
+    <div class="body">
+        <div class="ctu">
+            <div class="panel draw reveal">
+                <!-- Diagrama do bloco CTU -->
+                <svg viewBox="0 0 640 520" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, monospace">
+                    <rect x="170" y="40" width="300" height="440" fill="#f6f7f8" stroke="#1e2328" stroke-width="4"/>
+                    <rect x="170" y="40" width="300" height="70" fill="#1e2328"/>
+                    <text x="320" y="86" text-anchor="middle" fill="#f6f7f8" font-size="32" font-weight="600">CTU</text>
+                    <line x1="30" y1="170" x2="170" y2="170" stroke="#1e2328" stroke-width="4"/>
+                    <polygon points="170,158 186,170 170,182" fill="#13a05a"/>
+                    <text x="194" y="180" font-size="28" fill="#1e2328" font-weight="600">CU</text>
+                    <line x1="30" y1="280" x2="170" y2="280" stroke="#1e2328" stroke-width="4"/>
+                    <text x="190" y="290" font-size="28" fill="#1e2328" font-weight="600">RESET</text>
+                    <line x1="30" y1="400" x2="170" y2="400" stroke="#1e2328" stroke-width="4"/>
+                    <text x="190" y="410" font-size="28" fill="#1e2328" font-weight="600">PV</text>
+                    <text x="40" y="388" font-size="26" fill="#56606a" font-weight="600">3</text>
+                    <line x1="470" y1="170" x2="610" y2="170" stroke="#1e2328" stroke-width="4"/>
+                    <text x="450" y="180" text-anchor="end" font-size="28" fill="#1e2328" font-weight="600">Q</text>
+                    <circle cx="600" cy="170" r="12" fill="#13a05a"/>
+                    <line x1="470" y1="280" x2="610" y2="280" stroke="#1e2328" stroke-width="4"/>
+                    <text x="450" y="290" text-anchor="end" font-size="28" fill="#1e2328" font-weight="600">CV</text>
+                </svg>
+            </div>
+            <dl class="panel pins reveal">
+                <dt>CU</dt><dd>Entrada de contagem. Cada <b>borda de subida</b> do sensor soma 1. Uma caixa parada diante do sensor conta uma única vez.</dd>
+                <dt>CV</dt><dd>Valor atual da contagem.</dd>
+                <dt>PV</dt><dd>Valor de referência. Neste projeto, <b>PV = 3</b>.</dd>
+                <dt>Q</dt><dd>Saída. Fica verdadeira quando <code>CV ≥ PV</code>.</dd>
+                <dt>RESET</dt><dd>Enquanto verdadeira, mantém <code>CV = 0</code>.</dd>
+            </dl>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 7. REDES 1 E 2 ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">06</span><h2>Redes 1 e 2: reset cruzado</h2></header>
+    <div class="body">
+        <div class="nets">
+            <div class="col reveal">
+                <div class="panel win">
+                    <div class="hd"><span>Rede 1 · ContadorEntrada</span><span>CTU · PV = 3</span></div>
+                    <div class="shot"><img src="img/rede1-contador-entrada.png" alt="Rede 1: ContadorEntrada"></div>
+                </div>
+                <div class="panel ex">
+                    Conta as caixas no <code>I_SensorContadorEntrada</code>. Zera quando o contador de saída completa o ciclo ou quando o sistema está desligado.
+                    <div class="expr">RESET = ContadorSaida.Q OR NOT Sistema_Ligado</div>
+                </div>
+            </div>
+            <div class="col reveal">
+                <div class="panel win">
+                    <div class="hd"><span>Rede 2 · ContadorSaida</span><span>CTU · PV = 3</span></div>
+                    <div class="shot"><img src="img/rede2-contador-saida.png" alt="Rede 2: ContadorSaida"></div>
+                </div>
+                <div class="panel ex">
+                    Conta as caixas no <code>I_SensorContadorSaida</code>. Fica em reset até a fila encher (contato negado) e quando o sistema está desligado.
+                    <div class="expr">RESET = NOT ContadorEntrada.Q OR NOT Sistema_Ligado</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 8. REDES 3 A 5 ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">07</span><h2>Redes 3 a 5: partida, parada e esteiras</h2></header>
+    <div class="body">
+        <div class="n35">
+            <div class="panel win reveal">
+                <div class="hd"><span>Redes 3, 4 e 5 · PLC_PRG</span><span>Ladder</span></div>
+                <div class="shot"><img src="img/redes3a5.png" alt="Redes 3, 4 e 5 em Ladder"></div>
+            </div>
+            <div class="row reveal">
+                <div class="panel card">
+                    <div class="h3">Rede 3 · Selo</div>
+                    <p>Start liga o sistema e o contato de <code>Sistema_Ligado</code> mantém a bobina ativa. Stop e Emergência são botões NF: ao apertar, o sinal cai e o selo é desfeito.</p>
+                    <div class="expr">(I_Start OR Sistema_Ligado) AND I_Stop AND I_Emergencia</div>
+                </div>
+                <div class="panel card">
+                    <div class="h3">Rede 4 · Bloqueio</div>
+                    <p>A esteira de entrada só anda com o sistema ligado e com a fila ainda não cheia.</p>
+                    <div class="expr">O_EsteiraEntrada = Sistema_Ligado AND NOT ContadorEntrada.Q</div>
+                </div>
+                <div class="panel card">
+                    <div class="h3">Rede 5 · Saída</div>
+                    <p>A esteira de saída fica ligada sempre que o sistema está ligado.</p>
+                    <div class="expr">O_EsteiraSaida = Sistema_Ligado</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 9. CICLO ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">08</span><h2>Ciclo de funcionamento</h2></header>
+    <div class="body">
+        <div class="cyc">
+            <div class="steps reveal">
+                <div class="panel step">
+                    <span class="no">ESTADO 1</span>
+                    <div class="h3">Carregamento</div>
+                    <p>Com o sistema ligado, as caixas passam pelo sensor de entrada e o ContadorEntrada soma 1, 2, 3.</p>
+                    <div class="st"><span class="lamp"><i></i>Esteira de entrada</span><span class="lamp off"><i></i>ContadorSaida em reset</span></div>
+                </div>
+                <div class="panel step">
+                    <span class="no">ESTADO 2</span>
+                    <div class="h3">Fila cheia</div>
+                    <p>Com CV = 3, <code>ContadorEntrada.Q</code> fica verdadeiro e a esteira de entrada para.</p>
+                    <div class="st"><span class="lamp warn"><i></i>Entrada bloqueada</span><span class="lamp"><i></i>ContadorSaida liberado</span></div>
+                </div>
+                <div class="panel step">
+                    <span class="no">ESTADO 3</span>
+                    <div class="h3">Descarregamento</div>
+                    <p>As caixas seguem pela esteira de saída e o ContadorSaida conta 1, 2, 3.</p>
+                    <div class="st"><span class="lamp"><i></i>Esteira de saída</span><span class="lamp warn"><i></i>Entrada bloqueada</span></div>
+                </div>
+                <div class="panel step">
+                    <span class="no">ESTADO 4</span>
+                    <div class="h3">Novo ciclo</div>
+                    <p><code>ContadorSaida.Q</code> zera o ContadorEntrada. A esteira de entrada volta e o ContadorSaida retorna ao reset.</p>
+                    <div class="st"><span class="lamp"><i></i>Contadores em 0</span><span class="lamp"><i></i>Volta ao estado 1</span></div>
+                </div>
+            </div>
+            <div class="panel off-note reveal">
+                <span class="lamp alarm"><i></i></span>
+                <span><b>Stop ou Emergência</b> fazem <code>Sistema_Ligado</code> = FALSE: as esteiras param e os dois contadores são zerados. Após uma emergência, o sistema só volta com a emergência desarmada e um novo Start.</span>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 10. TESTES ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">09</span><h2>Testes e evidências</h2></header>
+    <div class="body">
+        <div class="tests">
+            <div class="panel test reveal">
+                <div class="shot"><img src="img/teste-normal.png" alt="Operação normal" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <span class="lamp"><i></i>OPERAÇÃO NORMAL</span>
+                <div class="h3">Ciclo completo</div>
+                <p>Start, entrada de 3 caixas, descarregamento de 3 caixas e reinício automático.</p>
+                <p class="res">Contadores alternam e reiniciam como esperado.</p>
+            </div>
+            <div class="panel test reveal">
+                <div class="shot"><img src="img/teste-bloqueio.png" alt="Bloqueio por fila cheia" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <span class="lamp warn"><i></i>BLOQUEIO</span>
+                <div class="h3">Fila cheia</div>
+                <p>Na 3ª caixa, <code>ContadorEntrada.Q</code> = TRUE e a esteira de entrada para.</p>
+                <p class="res">Nenhuma entrada nova até a saída contar 3.</p>
+            </div>
+            <div class="panel test reveal">
+                <div class="shot"><img src="img/teste-parada.png" alt="Parada" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <span class="lamp alarm"><i></i>PARADA</span>
+                <div class="h3">Botão Stop</div>
+                <p>O selo é desfeito, as esteiras param e os contadores são zerados.</p>
+                <p class="res">Sistema desligado até novo Start.</p>
+            </div>
+            <div class="panel test reveal">
+                <div class="shot"><img src="img/teste-emergencia.png" alt="Emergência" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <span class="lamp alarm"><i></i>FALHA SIMULADA</span>
+                <div class="h3">Emergência</div>
+                <p>A emergência derruba o sistema no meio do ciclo.</p>
+                <p class="res">Volta só com a emergência desarmada e Start.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 11. CONSIDERAÇÕES ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">10</span><h2>Considerações finais</h2></header>
+    <div class="body">
+        <div class="final">
+            <div class="panel win reveal">
+                <div class="hd"><span>Resultados</span><span>concluído</span></div>
+                <ul>
+                    <li><i></i>Integração CODESYS ↔ Factory I/O via OPC UA funcionando</li>
+                    <li><i></i>Fila limitada a 3 caixas, com bloqueio da entrada</li>
+                    <li><i></i>Liberação sequencial com reset cruzado entre os dois CTU</li>
+                    <li><i></i>Partida com selo, parada e emergência com reinício seguro</li>
+                </ul>
+            </div>
+            <div class="panel win todo reveal">
+                <div class="hd"><span>Melhorias possíveis</span><span>próximos passos</span></div>
+                <ul>
+                    <li><i></i>Usar o seletor Auto/Manual e o botão Reset na lógica</li>
+                    <li><i></i>Acionar as luzes do painel como sinalização de ocupação</li>
+                    <li><i></i>Exibir a contagem da fila no display do painel</li>
+                    <li><i></i>Controlar o Emitter pelo CLP para evitar caixas extras em trânsito</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ======================= 12. ENCERRAMENTO ======================= -->
+<section class="slide closing">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>UEMA · CCT · Engenharia de Computação</span><span class="sp"></span><span>Automação Industrial · 3ª Avaliação · 2026</span></div>
+    <div class="main panel reveal">
+        <h2>Obrigado</h2>
+        <p>Perguntas?</p>
+        <div class="names">
+            <div>Gabriel Rodrigues Ramalho</div>
+            <div>Sérgio Murilo de Andrade Castelhano Filho</div>
+            <div>Bruna Fragoso de Freitas Moreira</div>
+        </div>
+    </div>
+</section>
+
+</main>
+</div>
+<div class="progress" id="progress"></div>
+
+<script>
+/* ===========================================
+   CONTROLADOR DA APRESENTAÇÃO
+   Escala o palco 1920×1080; navegação por teclado, roda e toque
+   =========================================== */
+class SlidePresentation {
+    constructor() {
+        this.slides = document.querySelectorAll('.slide');
+        this.stage = document.getElementById('deckStage');
+        this.progress = document.getElementById('progress');
+        this.current = 0;
+        this.lock = false;
+        // Numeração "NN / TT" na barra de status
+        const total = String(this.slides.length).padStart(2, '0');
+        this.slides.forEach((s, i) => {
+            const pg = s.querySelector('.status .pg');
+            if (pg) pg.textContent = String(i + 1).padStart(2, '0') + ' / ' + total;
+        });
+        this.scaleStage();
+        window.addEventListener('resize', () => this.scaleStage());
+        this.bindKeys();
+        this.bindWheel();
+        this.bindTouch();
+        const fromHash = parseInt(location.hash.slice(1), 10);
+        this.show(Number.isFinite(fromHash) ? fromHash - 1 : 0);
+    }
+
+    scaleStage() {
+        const f = Math.min(innerWidth / 1920, innerHeight / 1080);
+        const x = (innerWidth - 1920 * f) / 2;
+        const y = (innerHeight - 1080 * f) / 2;
+        this.stage.style.transform = `translate(${x}px, ${y}px) scale(${f})`;
+    }
+
+    bindKeys() {
+        document.addEventListener('keydown', e => {
+            if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); this.show(this.current + 1); }
+            if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); this.show(this.current - 1); }
+            if (e.key === 'Home') this.show(0);
+            if (e.key === 'End') this.show(this.slides.length - 1);
+            if (e.key === 'f' || e.key === 'F') {
+                if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+                else document.exitFullscreen?.();
+            }
+        });
+    }
+
+    bindWheel() {
+        window.addEventListener('wheel', e => {
+            if (this.lock || Math.abs(e.deltaY) < 30) return;
+            this.lock = true;
+            this.show(this.current + (e.deltaY > 0 ? 1 : -1));
+            setTimeout(() => (this.lock = false), 700);
+        }, { passive: true });
+    }
+
+    bindTouch() {
+        let sx = 0;
+        window.addEventListener('touchstart', e => (sx = e.touches[0].clientX), { passive: true });
+        window.addEventListener('touchend', e => {
+            const dx = e.changedTouches[0].clientX - sx;
+            if (Math.abs(dx) > 50) this.show(this.current + (dx < 0 ? 1 : -1));
+        }, { passive: true });
+    }
+
+    show(i) {
+        this.current = Math.max(0, Math.min(i, this.slides.length - 1));
+        this.slides.forEach((s, k) => {
+            s.classList.toggle('active', k === this.current);
+            s.classList.toggle('visible', k === this.current);
+        });
+        this.progress.style.width = ((this.current + 1) / this.slides.length * 100) + '%';
+        history.replaceState(null, '', '#' + (this.current + 1));
+    }
+}
+new SlidePresentation();
+</script>
+</body>
+</html>
