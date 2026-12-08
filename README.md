@@ -4,13 +4,6 @@ Slides da terceira avaliação de Automação Industrial (UEMA): controle de fil
 
 Abra `index.html` no navegador. Use as setas ou a barra de espaço para navegar e `F` para tela cheia.
 
-## Prints dos testes
+## Imagens
 
-O slide 10 mostra um espaço reservado até que estes arquivos existam em `img/`:
-
-- `teste-normal.png`
-- `teste-bloqueio.png`
-- `teste-parada.png`
-- `teste-emergencia.png`
-
-Ao enviar os arquivos para a branch `main`, o workflow publica a nova versão no GitHub Pages.
+Todas as imagens ficam em `img/`. Para trocar um print, substitua o arquivo com o mesmo nome e envie para a branch `main`. O workflow confere se todas as imagens usadas no `index.html` existem e publica a nova versão no GitHub Pages.

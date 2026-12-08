@@ -23,13 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Garante que todo arquivo referenciado em src="img/..." exista,
-      # exceto os prints de teste opcionais (o slide mostra um espaço reservado).
+      # Garante que todo arquivo referenciado em src="img/..." exista.
       - name: Verificar imagens
         run: |
           missing=0
           for f in $(grep -o 'src="img/[^"]*"' index.html | sed 's/src="//;s/"$//' | sort -u); do
-            case "$f" in img/teste-*) continue ;; esac
             [ -f "$f" ] || { echo "Faltando: $f"; missing=1; }
           done
           exit $missing

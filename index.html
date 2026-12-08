@@ -260,19 +260,28 @@ table.t tr.used td.u i { background: var(--run); }
 .off-note { padding: 28px 32px; border-left: 8px solid var(--alarm); font-size: 29px; line-height: 1.45; display: flex; gap: 24px; align-items: center; }
 
 /* ===========================================
+   DEMONSTRAÇÃO NO FACTORY I/O (2×2 prints + texto)
+   =========================================== */
+.demo { display: grid; grid-template-columns: 480px 1fr; gap: 32px; height: 100%; }
+.demo .txt { padding: 36px 40px; display: flex; flex-direction: column; gap: 26px; }
+.demo .txt p { font-size: 28px; line-height: 1.45; }
+.demo .grid { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 24px; min-height: 0; }
+.demo .win { min-height: 0; }
+.demo .win .shot { flex: 1; }
+
+/* ===========================================
    10. TESTES
    Para preencher: salve os prints em img/ com os nomes
    teste-normal.png, teste-bloqueio.png, teste-parada.png, teste-emergencia.png
    =========================================== */
-.tests { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; height: 100%; }
-.test { display: flex; flex-direction: column; padding: 16px 18px 24px; }
-.test .shot { aspect-ratio: 16 / 9; }
-.test .shot.empty { background: repeating-linear-gradient(45deg, var(--white), var(--white) 14px, #e3e6e9 14px, #e3e6e9 28px); border: 2px dashed var(--edge); }
-.test .shot.empty::after { content: "print do Factory I/O"; font-family: var(--font-mono); font-size: 18px; color: var(--muted); }
-.test .lamp { margin-top: 24px; font-family: var(--font-mono); font-size: 21px; }
-.test .h3 { margin: 14px 0 16px; font-size: 44px; }
-.test p { font-size: 29px; line-height: 1.42; }
-.test .res { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--panel-2); font-size: 25px; color: var(--muted); }
+.tests { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 24px; height: 100%; }
+.test { display: grid; grid-template-columns: 560px 1fr; gap: 26px; padding: 16px; min-height: 0; }
+.test .shot { height: 100%; }
+.test .info { display: flex; flex-direction: column; padding: 6px 4px 4px 0; }
+.test .lamp { font-family: var(--font-mono); font-size: 19px; }
+.test .h3 { margin: 10px 0 10px; font-size: 38px; }
+.test p { font-size: 23px; line-height: 1.4; }
+.test .res { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--panel-2); font-size: 21px; color: var(--muted); }
 
 /* ===========================================
    11. CONSIDERAÇÕES FINAIS
@@ -612,39 +621,68 @@ table.t tr.used td.u i { background: var(--run); }
     </div>
 </section>
 
+<!-- ======================= DEMONSTRAÇÃO FACTORY I/O ======================= -->
+<section class="slide">
+    <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
+    <header class="title"><span class="tag">09</span><h2>Demonstração no Factory I/O</h2></header>
+    <div class="body">
+        <div class="demo">
+            <div class="panel txt reveal">
+                <div class="label">Planta em execução</div>
+                <p>O emissor alimenta a linha e os sensores de entrada e de saída enviam os pulsos para os contadores do CLP.</p>
+                <p>O driver <b>OPC Client DA/UA</b> aparece conectado no rodapé de cada captura.</p>
+            </div>
+            <div class="grid reveal">
+                <div class="panel win"><div class="hd"><span>Captura 1</span><span>4 caixas na linha</span></div><div class="shot"><img src="img/fabrica-1.jpg" alt="Factory I/O com quatro caixas nas esteiras"></div></div>
+                <div class="panel win"><div class="hd"><span>Captura 2</span><span>1 caixa na entrada, 2 na saída</span></div><div class="shot"><img src="img/fabrica-2.jpg" alt="Factory I/O com uma caixa no início da esteira de entrada e duas na saída"></div></div>
+                <div class="panel win"><div class="hd"><span>Captura 3</span><span>3 caixas em transporte</span></div><div class="shot"><img src="img/fabrica-3.jpg" alt="Factory I/O com três caixas em transporte"></div></div>
+                <div class="panel win"><div class="hd"><span>Captura 4</span><span>4 caixas em transporte</span></div><div class="shot"><img src="img/fabrica-4.jpg" alt="Factory I/O com quatro caixas em transporte"></div></div>
+            </div>
+        </div>
+    </div>
+</section>
+
 <!-- ======================= 10. TESTES ======================= -->
 <section class="slide">
     <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
-    <header class="title"><span class="tag">09</span><h2>Testes e evidências</h2></header>
+    <header class="title"><span class="tag">10</span><h2>Testes no CODESYS online</h2></header>
     <div class="body">
         <div class="tests">
             <div class="panel test reveal">
-                <div class="shot"><img src="img/teste-normal.png" alt="Operação normal" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <div class="shot"><img src="img/teste-normal.jpg" alt="Operação normal" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <div class="info">
                 <span class="lamp"><i></i>OPERAÇÃO NORMAL</span>
                 <div class="h3">Ciclo completo</div>
                 <p>Start, entrada de 3 caixas, descarregamento de 3 caixas e reinício automático.</p>
                 <p class="res">Contadores alternam e reiniciam como esperado.</p>
+                </div>
             </div>
             <div class="panel test reveal">
-                <div class="shot"><img src="img/teste-bloqueio.png" alt="Bloqueio por fila cheia" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <div class="shot"><img src="img/teste-bloqueio.jpg" alt="Bloqueio por fila cheia" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <div class="info">
                 <span class="lamp warn"><i></i>BLOQUEIO</span>
                 <div class="h3">Fila cheia</div>
                 <p>Na 3ª caixa, <code>ContadorEntrada.Q</code> = TRUE e a esteira de entrada para.</p>
                 <p class="res">Nenhuma entrada nova até a saída contar 3.</p>
+                </div>
             </div>
             <div class="panel test reveal">
-                <div class="shot"><img src="img/teste-parada.png" alt="Parada" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <div class="shot"><img src="img/teste-parada.jpg" alt="Parada" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <div class="info">
                 <span class="lamp alarm"><i></i>PARADA</span>
                 <div class="h3">Botão Stop</div>
                 <p>O selo é desfeito, as esteiras param e os contadores são zerados.</p>
                 <p class="res">Sistema desligado até novo Start.</p>
+                </div>
             </div>
             <div class="panel test reveal">
-                <div class="shot"><img src="img/teste-emergencia.png" alt="Emergência" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <div class="shot"><img src="img/teste-emergencia.jpg" alt="Emergência" onerror="this.parentNode.classList.add('empty'); this.remove();"></div>
+                <div class="info">
                 <span class="lamp alarm"><i></i>FALHA SIMULADA</span>
                 <div class="h3">Emergência</div>
                 <p>A emergência derruba o sistema no meio do ciclo.</p>
                 <p class="res">Volta só com a emergência desarmada e Start.</p>
+                </div>
             </div>
         </div>
     </div>
@@ -653,7 +691,7 @@ table.t tr.used td.u i { background: var(--run); }
 <!-- ======================= 11. CONSIDERAÇÕES ======================= -->
 <section class="slide">
     <div class="status"><span class="lamp"><i></i>Sistema_Ligado</span><span>Controle de Fila · Grupo 01</span><span class="sp"></span><span class="pg"></span></div>
-    <header class="title"><span class="tag">10</span><h2>Considerações finais</h2></header>
+    <header class="title"><span class="tag">11</span><h2>Considerações finais</h2></header>
     <div class="body">
         <div class="final">
             <div class="panel win reveal">
